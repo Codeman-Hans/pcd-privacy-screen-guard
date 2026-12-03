@@ -4,7 +4,8 @@
 Sistem Pelindung Privasi Layar Berbasis Deteksi Wajah dengan Penilaian Arah Pandang dan Jarak untuk Mencegah Pengintipan
 
 **Mata Kuliah:** Pengolahan Citra Digital  
-**Platform:** Windows 10/11 | Python 3.10+
+**Platform:** Hanya untuk Windows 10/11 (memakai `winsound`, `ImageGrab`, `ctypes`, `CAP_DSHOW`; hanya monitor utama) | Python 3.10+  
+**Tautan video YouTube:** (menyusul)
 
 ---
 
@@ -115,10 +116,11 @@ Langkah ini **wajib** dilakukan sebelum menjalankan program utama agar pengenala
 venv\Scripts\python.exe src/daftar_pemilik.py
 ```
 
-- Sistem akan mengambil **30 foto wajah** secara otomatis saat tepat satu wajah terdeteksi.
-- Variasikan sedikit sudut kepala dan ekspresi untuk hasil terbaik.
-- Pastikan pencahayaan ruangan sama seperti saat demo.
+- Sistem akan mengambil **120 foto wajah** dalam **6 sesi variasi** (masing-masing 20 foto: lurus, menoleh kiri sedikit, menoleh kanan sedikit, menunduk/mendongak, dekat/jauh, dan ekspresi berbeda).
+- Di antara sesi, program berhenti sementara; ubah posisi atau cahaya lalu tekan **SPASI** untuk melanjutkan ke sesi berikutnya.
+- Jika ingin mendaftar ulang, disarankan mengosongkan isi folder `data/pemilik/` terlebih dahulu agar foto lama tidak ikut terlatih.
 - Foto disimpan di `data/pemilik/` dan model LBPH di `data/pemilik_model.yml` (tidak masuk git).
+- **Penghalusan keputusan:** Saat `src/main.py` berjalan, nilai `conf` (makin kecil = makin mirip pemilik) dirata-ratakan dari 10 frame terakhir (`avg:`) untuk mencegah status berkedip saat pemilik menoleh sesaat.
 
 ---
 
@@ -148,7 +150,9 @@ Lalu buka browser di `http://localhost:8501`.
 | `M` | Nyalakan/matikan alarm suara |
 | `K` | Kalibrasi jarak fokal (berdiri di jarak 50 cm, pastikan wajah pemilik terdeteksi) |
 | `P` | Jeda/lanjut perlindungan (layar dibuka, alarm tidak berbunyi saat jeda) |
-| `C` | Ganti mode CLAHE: OTOMATIS → PAKSA ON → PAKSA OFF → OTOMATIS |
+| `C` | Ganti mode CLAHE: `OTOMATIS` → `PAKSA_ON` → `PAKSA_OFF` → `OTOMATIS` |
+
+> **Catatan:** Semua tombol huruf (`Q`, `M`, `K`, `P`, `C`) tidak peka Caps Lock (huruf besar maupun kecil sama-sama diterima).
 
 ---
 
@@ -158,10 +162,11 @@ Parameter berikut dapat diubah secara langsung lewat **slider interaktif** di je
 
 | Parameter | Nilai Awal | Keterangan |
 |-----------|-----------|------------|
-| `AMBANG_CONFIDENCE` | 70 | Batas confidence LBPH (makin kecil = lebih ketat; cocok jika ≤ nilai ini) |
-| `BATAS_JARAK_CM` | 200 | Jarak maksimal orang lain dianggap berbahaya (cm) |
-| `BATAS_YAW` | 0.35 | Batas sudut yaw; wajah dianggap menghadap jika \|yaw\| ≤ nilai ini |
-| `AMBANG_GELAP` | 80 | Rata-rata kecerahan (kanal V) di bawah nilai ini dianggap redup |
+| `AMBANG_CONFIDENCE_AWAL` | 60 | Batas confidence LBPH (makin kecil = makin mirip pemilik); dapat disetel langsung lewat slider `Ambang Conf LBPH` |
+| `BATAS_JARAK_CM` | 200 | Jarak maksimal orang lain dianggap berbahaya (cm); disetel lewat slider `Batas Jarak (cm)` |
+| `BATAS_YAW` | 0.35 | Batas sudut yaw; wajah dianggap menghadap jika \|yaw\| ≤ nilai ini; disetel lewat slider `Batas Yaw x100` |
+| `AMBANG_GELAP` | 80 | Rata-rata kecerahan (kanal V) di bawah nilai ini dianggap redup; disetel lewat slider `Ambang Kecerahan` |
+| `MIN_SKOR_DETEKSI` | 0.65 | Batas minimal skor deteksi wajah BlazeFace untuk mengurangi wajah palsu di latar kosong; disetel langsung di bagian konstanta atas `src/main.py` |
 
 ---
 
@@ -206,13 +211,12 @@ pcd-privacy-screen-guard/
 
 | Keterbatasan | Penjelasan |
 |---|---|
-| **LBPH sensitif cahaya** | Jika pencahayaan saat demo berbeda dengan saat pendaftaran, pengenalan bisa gagal |
-| **LBPH sensitif sudut wajah** | Wajah profil (miring >45°) sering tidak dikenali sebagai pemilik |
+| **LBPH satu kelas & sensitif cahaya/sudut** | Model LBPH hanya dilatih 1 kelas (pemilik) tanpa kelas pembanding orang lain, sehingga sensitif terhadap perubahan cahaya dan wajah miring (>45°) |
 | **Foto di HP bisa lolos** | Foto wajah pemilik yang didekatkan ke kamera bisa dikenali sebagai pemilik asli |
 | **Jarak perkiraan kasar** | Estimasi jarak menggunakan model lubang jarum; akurasi bergantung pada kalibrasi dan lebar wajah rata-rata (14 cm) |
 | **Wajah profil sering gagal deteksi** | BlazeFace dirancang untuk wajah frontal; wajah miring ekstrem sering tidak terdeteksi |
 | **Satu kamera** | Hanya kamera webcam tunggal yang digunakan; tidak mencakup sudut samping atau belakang |
-| **Satu monitor** | Overlay layar hanya menutup monitor utama (layar primer) |
+| **Satu monitor & mode demo** | Overlay layar hanya menutup monitor utama; saat `LAYAR_PENUH = False`, penutup berupa jendela `960x540` untuk keamanan demo |
 | **Pemilik harus terdaftar** | Tanpa pendaftaran, sistem berjalan dalam mode fallback (wajah terbesar dianggap pemilik) |
 
 ---
