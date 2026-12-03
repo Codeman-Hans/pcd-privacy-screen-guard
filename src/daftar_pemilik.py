@@ -28,10 +28,21 @@ MODEL_DETEKTOR = "models/blaze_face_short_range.tflite"
 FOLDER_FOTO_PEMILIK = os.path.join("data", "pemilik")
 # Menentukan lokasi file keluaran model LBPH yang sudah dilatih
 FILE_MODEL_LBPH = os.path.join("data", "pemilik_model.yml")
-# Menentukan target jumlah foto wajah pemilik yang akan dikumpulkan
-JUMLAH_FOTO_TARGET = 30
+# Menentukan jumlah foto yang diambil pada setiap sesi variasi
+FOTO_PER_SESI = 20
+# Menentukan daftar petunjuk posisi/ekspresi untuk 6 sesi pendaftaran
+SESI_PETUNJUK = [
+    "Sesi 1/6: Hadap lurus ke kamera",
+    "Sesi 2/6: Menoleh kiri sedikit",
+    "Sesi 3/6: Menoleh kanan sedikit",
+    "Sesi 4/6: Sedikit menunduk dan mendongak",
+    "Sesi 5/6: Lebih dekat atau lebih jauh",
+    "Sesi 6/6: Ekspresi berbeda (senyum/serius)",
+]
+# Menentukan target total foto wajah pemilik (6 sesi x 20 foto = 120 foto)
+JUMLAH_FOTO_TARGET = FOTO_PER_SESI * len(SESI_PETUNJUK)
 # Menentukan jeda waktu otomatis antar pengambilan foto dalam satuan detik
-JEDA_FOTO_DETIK = 0.2
+JEDA_FOTO_DETIK = 0.5
 # Menentukan ukuran resolusi seragam (lebar, tinggi) untuk potongan wajah
 UKURAN_WAJAH = (200, 200)
 
@@ -69,6 +80,10 @@ if not kamera.isOpened():
 
 # Menghitung jumlah foto yang sudah berhasil disimpan
 foto_tersimpan = 0
+# Menyimpan indeks sesi variasi yang sedang berjalan (0 s.d. 5)
+sesi_aktif = 0
+# Menandai jeda antar sesi sampai pengguna menekan SPASI
+menunggu_spasi = False
 # Mencatat cap waktu pengambilan foto terakhir
 waktu_foto_terakhir = 0.0
 # Mencatat waktu mulai untuk keperluan timestamp MediaPipe
@@ -165,13 +180,18 @@ while foto_tersimpan < JUMLAH_FOTO_TARGET:
         cv2.destroyAllWindows()
         raise SystemExit
 
-    # Menentukan apakah tombol spasi ditekan untuk potret manual
+    # Menentukan apakah tombol spasi ditekan untuk potret manual atau lanjut sesi
     tekan_spasi = (tombol == ord(" "))
     # Menentukan apakah sudah waktunya ambil foto secara otomatis sesuai jeda
     waktu_otomatis = (sekarang - waktu_foto_terakhir >= JEDA_FOTO_DETIK)
 
-    # Melakukan pengambilan foto jika syarat terpenuhi dan waktunya tiba
-    if siap_ambil and (tekan_spasi or waktu_otomatis):
+    # Jika sedang jeda antar sesi, tunggu pengguna menekan SPASI untuk memulai sesi berikutnya
+    if menunggu_spasi:
+        if tekan_spasi:
+            menunggu_spasi = False
+            waktu_foto_terakhir = sekarang
+    # Melakukan pengambilan foto jika tidak sedang jeda, syarat terpenuhi, dan waktunya tiba
+    elif siap_ambil and (tekan_spasi or waktu_otomatis):
         # Mendapatkan batas dimensi citra frame asli
         tinggi_frame, lebar_frame = frame_asli.shape[:2]
 
@@ -203,12 +223,25 @@ while foto_tersimpan < JUMLAH_FOTO_TARGET:
             # Menampilkan kemajuan di terminal
             print(f"Foto berhasil disimpan ({foto_tersimpan}/{JUMLAH_FOTO_TARGET}): {path_simpan}")
 
+            # Jika satu sesi (20 foto) selesai dan belum mencapai target akhir, jeda ke sesi berikutnya
+            if (foto_tersimpan % FOTO_PER_SESI == 0) and (foto_tersimpan < JUMLAH_FOTO_TARGET):
+                sesi_aktif += 1
+                menunggu_spasi = True
+
     # Menggambar pita status hitam di bagian atas jendela kamera
     cv2.rectangle(frame, (0, 0), (frame.shape[1], 50), (40, 40, 40), -1)
     # Menampilkan progres jumlah foto yang sudah diambil
     teks_progres = f"PENDAFTARAN WAJAH: {foto_tersimpan}/{JUMLAH_FOTO_TARGET} Foto"
     cv2.putText(frame, teks_progres, (10, 34),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 255, 255), 2)
+
+    # Menampilkan petunjuk sesi aktif di bawah pita status
+    cv2.putText(frame, SESI_PETUNJUK[sesi_aktif], (10, 75),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
+    # Jika sedang jeda antar sesi, tampilkan instruksi menekan SPASI
+    if menunggu_spasi:
+        cv2.putText(frame, "JEDA SESI: Ubah posisi/cahaya, lalu tekan SPASI", (10, 105),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
 
     # Menampilkan petunjuk singkat di bagian bawah jendela kamera
     cv2.putText(frame, "SPASI: foto manual | Gerakkan kepala perlahan | Q/Esc: batal",

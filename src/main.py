@@ -29,6 +29,8 @@ import os
 import time
 # Mengimpor datetime untuk format penanggalan dan penamaan file rekaman insiden
 from datetime import datetime
+# Mengimpor deque untuk menyimpan riwayat skor confidence 10 frame terakhir
+from collections import deque
 # Mengimpor ctypes untuk mengaktifkan kesadaran DPI layar Windows
 import ctypes
 # Mengimpor threading agar pemutaran suara alarm tidak menghambat thread visual utama
@@ -61,8 +63,8 @@ UKURAN_WAJAH = (200, 200)
 # Menentukan batas minimal skor deteksi wajah BlazeFace agar latar kosong tidak terbaca wajah
 MIN_SKOR_DETEKSI = 0.65
 
-# Menentukan nilai ambang confidence LBPH awal (makin kecil = makin mirip)
-AMBANG_CONFIDENCE_AWAL = 70
+# Menentukan nilai ambang confidence LBPH awal (makin kecil = makin mirip; data uji: pemilik 33-45, orang lain 72-90)
+AMBANG_CONFIDENCE_AWAL = 60
 # Menentukan nilai ambang kecerahan awal; di bawah nilai ini dianggap cahaya redup
 AMBANG_GELAP_AWAL = 80
 # Menentukan batas nilai yaw awal (wajah menghadap jika |yaw| <= BATAS_YAW)
@@ -423,6 +425,13 @@ batas_jarak_aktif = float(BATAS_JARAK_CM_AWAL)
 ambang_conf_aktif = float(AMBANG_CONFIDENCE_AWAL)
 ambang_gelap_aktif = float(AMBANG_GELAP_AWAL)
 
+# Menyimpan riwayat skor confidence LBPH kandidat pemilik hingga 10 frame terakhir
+riwayat_conf = deque(maxlen=10)
+# Mencatat waktu terakhir ada wajah terdeteksi untuk mereset riwayat jika kosong > 1 detik
+waktu_wajah_terakhir = time.time()
+# Menyimpan nilai rata-rata confidence aktif untuk ditampilkan di label kotak
+rata_conf_tampil = 0.0
+
 # ==============================================================================
 # SIKLUS UTAMA SISTEM (MAIN LOOP)
 # ==============================================================================
@@ -517,16 +526,36 @@ while True:
     data_evaluasi_wajah = []
 
     if mode_lbph_aktif:
-        kandidat_pemilik = []
-        for wajah in daftar_wajah:
-            cocok, skor_conf = uji_identitas_pemilik(frame_bersih, wajah.bounding_box, ambang_conf_aktif)
-            data_evaluasi_wajah.append((wajah, cocok, skor_conf))
-            if cocok:
-                kandidat_pemilik.append((wajah, skor_conf))
+        if jumlah_wajah > 0:
+            # Memperbarui waktu terakhir wajah terlihat
+            waktu_wajah_terakhir = sekarang
+            # Mengevaluasi seluruh wajah dan mencari kandidat pemilik dengan conf terkecil
+            hasil_lbph = []
+            for wajah in daftar_wajah:
+                cocok, skor_conf = uji_identitas_pemilik(frame_bersih, wajah.bounding_box, ambang_conf_aktif)
+                data_evaluasi_wajah.append((wajah, cocok, skor_conf))
+                if skor_conf < 999.0:
+                    hasil_lbph.append((wajah, skor_conf))
 
-        if len(kandidat_pemilik) > 0:
-            kandidat_pemilik.sort(key=lambda item: item[1])
-            pemilik = kandidat_pemilik[0][0]
+            if len(hasil_lbph) > 0:
+                # Memilih wajah dengan skor conf terendah sebagai kandidat pemilik
+                hasil_lbph.sort(key=lambda item: item[1])
+                wajah_terbaik, skor_terbaik = hasil_lbph[0]
+                # Memasukkan skor conf kandidat ke riwayat 10 frame terakhir
+                riwayat_conf.append(skor_terbaik)
+                # Jika riwayat masih < 3 nilai, pakai skor frame ini; jika >= 3, pakai rata-rata
+                if len(riwayat_conf) < 3:
+                    rata_conf_tampil = skor_terbaik
+                else:
+                    rata_conf_tampil = sum(riwayat_conf) / len(riwayat_conf)
+                # Menetapkan pemilik apabila rata-rata (atau skor awal) berada di bawah ambang
+                if rata_conf_tampil <= ambang_conf_aktif:
+                    pemilik = wajah_terbaik
+        else:
+            # Mengosongkan riwayat conf jika tidak ada wajah lebih dari 1 detik
+            if sekarang - waktu_wajah_terakhir > 1.0:
+                riwayat_conf.clear()
+                rata_conf_tampil = 0.0
     else:
         if jumlah_wajah > 0:
             pemilik = max(
@@ -544,7 +573,8 @@ while True:
         x, y, w, h = kotak.origin_x, kotak.origin_y, kotak.width, kotak.height
         # Mengambil skor keyakinan deteksi BlazeFace untuk ditampilkan di label kotak
         skor_deteksi = wajah.categories[0].score if wajah.categories else 0.0
-        teks_conf = f"conf:{skor_conf:.1f}" if mode_lbph_aktif else "fallback"
+        # Menampilkan skor conf frame ini dan rata-rata 10 frame di label kotak
+        teks_conf = f"conf:{skor_conf:.1f} avg:{rata_conf_tampil:.1f}" if mode_lbph_aktif else "fallback"
         teks_info = f"det:{skor_deteksi:.2f} {teks_conf}"
 
         if wajah is pemilik:
