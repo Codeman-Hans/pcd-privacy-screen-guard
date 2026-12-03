@@ -155,6 +155,9 @@ while foto_tersimpan < JUMLAH_FOTO_TARGET:
 
     # Memeriksa tombol keyboard yang ditekan pengguna
     tombol = cv2.waitKey(1) & 0xFF
+    # Menurunkan huruf kapital (A-Z) ke huruf kecil agar tombol Q tetap bekerja saat Caps Lock aktif
+    if ord("A") <= tombol <= ord("Z"):
+        tombol = ord(chr(tombol).lower())
     # Menghentikan proses pendaftaran jika pengguna menekan Q atau Esc
     if tombol == ord("q") or tombol == 27:
         print("\nPendaftaran dibatalkan oleh pengguna.")
@@ -268,5 +271,5 @@ pengenal.write(FILE_MODEL_LBPH)
 print(f"Model LBPH berhasil disimpan ke: {FILE_MODEL_LBPH}")
 print("=" * 60)
 print("PENDAFTARAN DAN PELATIHAN SELESAI DENGAN SUKSES!")
-print("Sekarang Anda dapat menjalankan: python src/tahap8_pemilik.py")
+print("Sekarang Anda dapat menjalankan: python src/main.py")
 print("=" * 60)

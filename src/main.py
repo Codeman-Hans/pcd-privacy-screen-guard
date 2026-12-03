@@ -58,6 +58,8 @@ MODEL_BLAZEFACE = "models/blaze_face_short_range.tflite"
 FILE_MODEL_LBPH = os.path.join("data", "pemilik_model.yml")
 # Menentukan dimensi baku potongan wajah untuk pengujian model LBPH
 UKURAN_WAJAH = (200, 200)
+# Menentukan batas minimal skor deteksi wajah BlazeFace agar latar kosong tidak terbaca wajah
+MIN_SKOR_DETEKSI = 0.65
 
 # Menentukan nilai ambang confidence LBPH awal (makin kecil = makin mirip)
 AMBANG_CONFIDENCE_AWAL = 70
@@ -175,7 +177,7 @@ else:
 opsi_blazeface = vision.FaceDetectorOptions(
     base_options=python.BaseOptions(model_asset_path=MODEL_BLAZEFACE),
     running_mode=vision.RunningMode.VIDEO,
-    min_detection_confidence=0.5,
+    min_detection_confidence=MIN_SKOR_DETEKSI,
 )
 # Membangun objek detektor wajah dari opsi
 detektor = vision.FaceDetector.create_from_options(opsi_blazeface)
@@ -317,9 +319,24 @@ def bunyikan_alarm(jenis):
 
 # Fungsi menangkap citra tampilan monitor saat ini
 def ambil_layar():
-    foto = ImageGrab.grab().convert("RGB")
-    rgb = np.array(foto)
-    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    # Mencoba menangkap layar maksimal 3 kali jika Windows melempar OSError
+    for _ in range(3):
+        try:
+            # Mengambil tangkapan layar dan mengubahnya ke format RGB
+            foto = ImageGrab.grab().convert("RGB")
+            # Mengonversi gambar PIL ke array NumPy
+            rgb = np.array(foto)
+            # Mengembalikan citra dalam format BGR sesuai standar OpenCV
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        except OSError:
+            # Memberi jeda singkat sebelum mencoba ulang tangkapan layar
+            time.sleep(0.05)
+
+    # Mengambil ukuran layar utama Windows dengan batas minimal 640x480 piksel
+    lebar_layar = max(640, ctypes.windll.user32.GetSystemMetrics(0))
+    tinggi_layar = max(480, ctypes.windll.user32.GetSystemMetrics(1))
+    # Mengembalikan gambar hitam ukuran layar jika semua percobaan gagal
+    return np.zeros((tinggi_layar, lebar_layar, 3), dtype=np.uint8)
 
 
 # Fungsi memberikan efek blur Gaussian dan teks peringatan pada citra layar
@@ -342,6 +359,16 @@ def buka_overlay():
         cv2.setWindowProperty(NAMA_OVERLAY, cv2.WND_PROP_TOPMOST, 1)
     else:
         cv2.resizeWindow(NAMA_OVERLAY, 960, 540)
+
+
+# Fungsi menutup jendela overlay secara aman jika jendela sudah tidak ada
+def tutup_overlay():
+    try:
+        # Menutup jendela penutup layar jika masih terbuka
+        cv2.destroyWindow(NAMA_OVERLAY)
+    except cv2.error:
+        # Mengabaikan error jika jendela sudah ditutup manual dengan tombol X
+        pass
 
 
 # Fungsi mencatat pergantian status resmi ke dalam berkas log CSV
@@ -373,6 +400,9 @@ waktu_kandidat = 0.0
 layar_asli = None
 gambar_buram = None
 waktu_pesan = -10.0
+# Menyimpan isi dan warna pesan singkat kalibrasi yang ditampilkan di layar
+teks_pesan_kalibrasi = ""
+warna_pesan_kalibrasi = (255, 255, 0)
 
 sedang_jeda = False
 path_foto_terakhir = ""
@@ -387,6 +417,12 @@ clahe_sedang_aktif = False
 waktu_mulai = time.time()
 ts_terakhir = -1
 
+# Menyimpan nilai terakhir slider yang valid jika jendela pengaturan ditutup
+batas_yaw_aktif = BATAS_YAW_AWAL
+batas_jarak_aktif = float(BATAS_JARAK_CM_AWAL)
+ambang_conf_aktif = float(AMBANG_CONFIDENCE_AWAL)
+ambang_gelap_aktif = float(AMBANG_GELAP_AWAL)
+
 # ==============================================================================
 # SIKLUS UTAMA SISTEM (MAIN LOOP)
 # ==============================================================================
@@ -396,30 +432,34 @@ while True:
     # PEMBACAAN NILAI DINAMIS DARI SLIDER (TRACKBAR)
     # ------------------------------------------------------------------
 
-    # Membaca nilai batas yaw dari trackbar dan mengonversi kembali ke desimal
-    pos_yaw = cv2.getTrackbarPos("Batas Yaw x100", NAMA_JENDELA_SLIDER)
-    # Mencegah nilai nol agar perhitungan perbandingan valid (minimal 0.10)
-    batas_yaw_aktif = max(10, pos_yaw) / 100.0
+    try:
+        # Membaca posisi keempat trackbar terlebih dahulu sebelum memperbarui nilai aktif
+        pos_yaw = cv2.getTrackbarPos("Batas Yaw x100", NAMA_JENDELA_SLIDER)
+        pos_jarak = cv2.getTrackbarPos("Batas Jarak (cm)", NAMA_JENDELA_SLIDER)
+        pos_conf = cv2.getTrackbarPos("Ambang Conf LBPH", NAMA_JENDELA_SLIDER)
+        pos_gelap = cv2.getTrackbarPos("Ambang Kecerahan", NAMA_JENDELA_SLIDER)
 
-    # Membaca batas jarak dalam cm (minimal 50 cm)
-    pos_jarak = cv2.getTrackbarPos("Batas Jarak (cm)", NAMA_JENDELA_SLIDER)
-    batas_jarak_aktif = float(max(50, pos_jarak))
+        # Hanya perbarui nilai jika semua trackbar valid (>= 0, bukan -1 saat jendela ditutup)
+        if pos_yaw >= 0 and pos_jarak >= 0 and pos_conf >= 0 and pos_gelap >= 0:
+            # Mencegah nilai nol agar perhitungan perbandingan valid (minimal 0.10)
+            batas_yaw_aktif = max(10, pos_yaw) / 100.0
+            # Membaca batas jarak dalam cm (minimal 50 cm)
+            batas_jarak_aktif = float(max(50, pos_jarak))
+            # Membaca ambang batas confidence LBPH (minimal 30)
+            ambang_conf_aktif = float(max(30, pos_conf))
+            # Membaca ambang batas kecerahan redup (minimal 20)
+            ambang_gelap_aktif = float(max(20, pos_gelap))
 
-    # Membaca ambang batas confidence LBPH (minimal 30)
-    pos_conf = cv2.getTrackbarPos("Ambang Conf LBPH", NAMA_JENDELA_SLIDER)
-    ambang_conf_aktif = float(max(30, pos_conf))
-
-    # Membaca ambang batas kecerahan redup (minimal 20)
-    pos_gelap = cv2.getTrackbarPos("Ambang Kecerahan", NAMA_JENDELA_SLIDER)
-    ambang_gelap_aktif = float(max(20, pos_gelap))
-
-    # Menampilkan visual kanvas mini pada jendela slider agar jendela ter-refresh
-    kanvas_slider = np.full((120, 420, 3), 40, dtype=np.uint8)
-    cv2.putText(kanvas_slider, f"Yaw: {batas_yaw_aktif:.2f} | Jarak: {batas_jarak_aktif:.0f}cm", (15, 40),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
-    cv2.putText(kanvas_slider, f"Ambang Conf: {ambang_conf_aktif:.0f} | Ambang Gelap: {ambang_gelap_aktif:.0f}", (15, 80),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
-    cv2.imshow(NAMA_JENDELA_SLIDER, kanvas_slider)
+            # Menampilkan visual kanvas mini pada jendela slider agar jendela ter-refresh
+            kanvas_slider = np.full((120, 420, 3), 40, dtype=np.uint8)
+            cv2.putText(kanvas_slider, f"Yaw: {batas_yaw_aktif:.2f} | Jarak: {batas_jarak_aktif:.0f}cm", (15, 40),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
+            cv2.putText(kanvas_slider, f"Ambang Conf: {ambang_conf_aktif:.0f} | Ambang Gelap: {ambang_gelap_aktif:.0f}", (15, 80),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
+            cv2.imshow(NAMA_JENDELA_SLIDER, kanvas_slider)
+    except cv2.error:
+        # Jika jendela slider ditutup dengan tombol X, tetap pakai nilai terakhir yang valid
+        pass
 
     # ------------------------------------------------------------------
     # PEMBACAAN FRAME DAN PENINGKATAN CAHAYA REDUP (CLAHE)
@@ -449,8 +489,8 @@ while True:
     else:
         frame_terproses = frame.copy()
 
-    # Menyimpan frame terproses bersih untuk keperluan cropping wajah LBPH
-    frame_bersih = frame_terproses.copy()
+    # Menyimpan frame mentah bersih (sebelum CLAHE) agar LBPH konsisten dengan pelatihan
+    frame_bersih = frame.copy()
 
     # ------------------------------------------------------------------
     # DETEKSI WAJAH DENGAN MEDIAPIPE BLAZEFACE
@@ -502,11 +542,14 @@ while True:
     for wajah, cocok_identitas, skor_conf in data_evaluasi_wajah:
         kotak = wajah.bounding_box
         x, y, w, h = kotak.origin_x, kotak.origin_y, kotak.width, kotak.height
+        # Mengambil skor keyakinan deteksi BlazeFace untuk ditampilkan di label kotak
+        skor_deteksi = wajah.categories[0].score if wajah.categories else 0.0
         teks_conf = f"conf:{skor_conf:.1f}" if mode_lbph_aktif else "fallback"
+        teks_info = f"det:{skor_deteksi:.2f} {teks_conf}"
 
         if wajah is pemilik:
             cv2.rectangle(frame_terproses, (x, y), (x + w, y + h), (0, 255, 0), 2)
-            cv2.putText(frame_terproses, f"PEMILIK ({teks_conf})", (x, max(y - 8, 20)),
+            cv2.putText(frame_terproses, f"PEMILIK ({teks_info})", (x, max(y - 8, 20)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 2)
         else:
             jarak, yaw = analisis_wajah(wajah, FOKAL)
@@ -521,10 +564,10 @@ while True:
 
             if pemilik is None:
                 warna_kotak = (0, 0, 255)
-                label_kotak = f"ORANG ASING ({teks_conf})"
+                label_kotak = f"ORANG ASING ({teks_info})"
             else:
                 warna_kotak = (0, 0, 255) if (menghadap and dekat) else (0, 140, 255)
-                label_kotak = f"{jarak:.0f}cm {teks_arah} ({teks_conf})"
+                label_kotak = f"{jarak:.0f}cm {teks_arah} ({teks_info})"
 
             cv2.rectangle(frame_terproses, (x, y), (x + w, y + h), warna_kotak, 2)
             cv2.putText(frame_terproses, label_kotak, (x, max(y - 8, 20)),
@@ -566,7 +609,8 @@ while True:
                     waktu_foto_terakhir = sekarang
             else:
                 if status_lama in STATUS_TUTUP:
-                    cv2.destroyWindow(NAMA_OVERLAY)
+                    # Menutup jendela overlay dengan aman
+                    tutup_overlay()
                 if status_aktif == "WASPADA" and ALARM_AKTIF:
                     bunyikan_alarm("WASPADA")
 
@@ -611,12 +655,12 @@ while True:
                 (10, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (100, 255, 100) if clahe_sedang_aktif else (180, 180, 180), 2)
 
     if not mode_lbph_aktif:
-        cv2.putText(frame_terproses, "PERINGATAN: Model LBPH belum ada! Jalankan daftar_pemilik.py",
-                    (10, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 165, 255), 2)
+        cv2.putText(frame_terproses, "PERINGATAN: Model LBPH belum ada! Jalankan src/daftar_pemilik.py",
+                    (10, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 165, 255), 2)
 
     if sekarang - waktu_pesan < 2.0:
-        cv2.putText(frame_terproses, f"Kalibrasi OK (fokal={FOKAL:.0f})", (10, 150),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
+        cv2.putText(frame_terproses, teks_pesan_kalibrasi, (10, 150),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, warna_pesan_kalibrasi, 2)
 
     if sekarang - waktu_foto_terakhir < 2.0:
         nama_foto = os.path.basename(path_foto_terakhir)
@@ -639,6 +683,9 @@ while True:
     # ------------------------------------------------------------------
 
     tombol = cv2.waitKey(1) & 0xFF
+    # Menurunkan huruf kapital (A-Z) ke huruf kecil agar tombol tetap peka saat Caps Lock aktif
+    if ord("A") <= tombol <= ord("Z"):
+        tombol = ord(chr(tombol).lower())
     if tombol == ord("q") or tombol == 27:
         catat_log(
             status=status_aktif,
@@ -662,15 +709,24 @@ while True:
         ALARM_AKTIF = not ALARM_AKTIF
 
     # Kalibrasi fokal menggunakan pemilik yang teridentifikasi
-    if tombol == ord("k") and pemilik is not None:
-        FOKAL = (pemilik.bounding_box.width * JARAK_KALIBRASI_CM / LEBAR_WAJAH_CM)
+    if tombol == ord("k"):
+        if pemilik is not None:
+            FOKAL = (pemilik.bounding_box.width * JARAK_KALIBRASI_CM / LEBAR_WAJAH_CM)
+            # Menyiapkan pesan sukses kalibrasi selama 2 detik
+            teks_pesan_kalibrasi = f"Kalibrasi OK (fokal={FOKAL:.0f})"
+            warna_pesan_kalibrasi = (255, 255, 0)
+        else:
+            # Memberi tahu pengguna jika kalibrasi gagal karena pemilik belum terdeteksi
+            teks_pesan_kalibrasi = "Kalibrasi gagal: pemilik belum terdeteksi"
+            warna_pesan_kalibrasi = (0, 165, 255)
         waktu_pesan = sekarang
 
     if tombol == ord("p"):
         sedang_jeda = not sedang_jeda
         if sedang_jeda:
             if status_aktif in STATUS_TUTUP:
-                cv2.destroyWindow(NAMA_OVERLAY)
+                # Menutup jendela overlay dengan aman saat perlindungan dijeda
+                tutup_overlay()
             catat_log(
                 status=status_aktif,
                 jumlah_wajah=jumlah_wajah,
@@ -679,6 +735,11 @@ while True:
             )
         else:
             status_lama = status_aktif
+            if status_aktif in STATUS_TUTUP:
+                # Mengambil tangkapan layar baru dan membuka ulang overlay saat perlindungan dilanjutkan
+                layar_asli = ambil_layar()
+                buka_overlay()
+                gambar_buram = buramkan(layar_asli, TEKS[status_aktif])
             catat_log(
                 status=status_aktif,
                 jumlah_wajah=jumlah_wajah,
