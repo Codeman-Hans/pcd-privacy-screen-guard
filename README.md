@@ -5,7 +5,7 @@ Sistem Pelindung Privasi Layar Berbasis Deteksi Wajah dengan Penilaian Arah Pand
 
 **Mata Kuliah:** Pengolahan Citra Digital  
 **Platform:** Hanya untuk Windows 10/11 (memakai `winsound`, `ImageGrab`, `ctypes`, `CAP_DSHOW`; hanya monitor utama) | Python 3.10+  
-**Tautan video YouTube:** (menyusul)
+**Tautan video YouTube:** https://youtu.be/HJh1CDZPyq8?si=CWe5isbGbjQXgoig
 
 ---
 
