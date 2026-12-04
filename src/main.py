@@ -21,6 +21,7 @@
 #   python src/main.py
 # Tombol: Q/Esc = keluar | M = suara | K = kalibrasi | P = jeda | C = mode CLAHE
 
+# region 1. Impor Library
 # Mengimpor modul csv untuk menulis berkas catatan kejadian tabular
 import csv
 # Mengimpor modul os untuk memeriksa ketersediaan berkas dan folder
@@ -49,7 +50,9 @@ import mediapipe as mp
 from mediapipe.tasks import python
 # Mengimpor modul vision dari MediaPipe Tasks
 from mediapipe.tasks.python import vision
+# endregion
 
+# region 2. Konfigurasi & Konstanta Sistem
 # ==============================================================================
 # KONSTANTA PENGATURAN AWAL
 # ==============================================================================
@@ -127,6 +130,9 @@ FOLDER_FOTO = os.path.join("data", "kejadian")
 # Menentukan nama-nama kolom tabel log kejadian
 HEADER_LOG = ["waktu", "status", "jumlah_wajah", "jarak_terdekat_cm", "keterangan"]
 
+# endregion
+
+# region 3. Persiapan Sistem, Model LBPH, BlazeFace, Kamera & Slider
 # ==============================================================================
 # PERSIAPAN AWAL SISTEM
 # ==============================================================================
@@ -220,6 +226,9 @@ cv2.createTrackbar("Ambang Kecerahan", NAMA_JENDELA_SLIDER, AMBANG_GELAP_AWAL, 1
 # clipLimit=2.0 mencegah penguatan noise berlebih, tileGridSize=(8, 8) membagi citra ke dalam blok lokal
 clahe_objek = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
+# endregion
+
+# region 4. Fungsi-Fungsi Pemrosesan Citra & Perlindungan
 # ==============================================================================
 # FUNGSI PEMROSESAN CITRA DAN ALGORITMA
 # ==============================================================================
@@ -390,6 +399,9 @@ def simpan_foto_kejadian(frame):
     return path_foto
 
 
+# endregion
+
+# region 5. Variabel Kontrol Waktu Nyata
 # ==============================================================================
 # VARIABEL KONTROL DAN STATUS WAKTU NYATA
 # ==============================================================================
@@ -432,11 +444,15 @@ waktu_wajah_terakhir = time.time()
 # Menyimpan nilai rata-rata confidence aktif untuk ditampilkan di label kotak
 rata_conf_tampil = 0.0
 
+# endregion
+
+# region 6. Siklus Utama Program (Loop Kamera)
 # ==============================================================================
 # SIKLUS UTAMA SISTEM (MAIN LOOP)
 # ==============================================================================
 
 while True:
+    # region 6a. Pembacaan Slider Pengaturan
     # ------------------------------------------------------------------
     # PEMBACAAN NILAI DINAMIS DARI SLIDER (TRACKBAR)
     # ------------------------------------------------------------------
@@ -470,6 +486,9 @@ while True:
         # Jika jendela slider ditutup dengan tombol X, tetap pakai nilai terakhir yang valid
         pass
 
+    # endregion
+
+    # region 6b. Baca Frame & Perbaikan Cahaya CLAHE
     # ------------------------------------------------------------------
     # PEMBACAAN FRAME DAN PENINGKATAN CAHAYA REDUP (CLAHE)
     # ------------------------------------------------------------------
@@ -501,6 +520,9 @@ while True:
     # Menyimpan frame mentah bersih (sebelum CLAHE) agar LBPH konsisten dengan pelatihan
     frame_bersih = frame.copy()
 
+    # endregion
+
+    # region 6c. Deteksi Wajah BlazeFace
     # ------------------------------------------------------------------
     # DETEKSI WAJAH DENGAN MEDIAPIPE BLAZEFACE
     # ------------------------------------------------------------------
@@ -518,6 +540,9 @@ while True:
     daftar_wajah = hasil.detections
     jumlah_wajah = len(daftar_wajah)
 
+    # endregion
+
+    # region 6d. Pengenalan Pemilik (LBPH + Rata-Rata 10 Frame) & Penilaian Wajah
     # ------------------------------------------------------------------
     # IDENTIFIKASI PEMILIK DAN PENILAIAN WAJAH
     # ------------------------------------------------------------------
@@ -603,6 +628,9 @@ while True:
             cv2.putText(frame_terproses, label_kotak, (x, max(y - 8, 20)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.55, warna_kotak, 2)
 
+    # endregion
+
+    # region 6e. Evaluasi Status, Overlay Blur, Alarm, Foto & Log
     # ------------------------------------------------------------------
     # EVALUASI STATUS KEAMANAN DAN OVERLAY
     # ------------------------------------------------------------------
@@ -655,6 +683,9 @@ while True:
             )
             status_lama = status_aktif
 
+    # endregion
+
+    # region 6f. Tampilan Pita Status & Telemetri
     # ------------------------------------------------------------------
     # PENGGAMBARAN PITA STATUS DAN INFORMASI TELEMETRI
     # ------------------------------------------------------------------
@@ -703,11 +734,15 @@ while True:
 
     # Menampilkan frame kamera utama
     cv2.imshow("Pelindung Privasi Layar - Kamera", frame_terproses)
+    # cv2.imshow("Facecam", frame_bersih)
 
     # Menampilkan overlay jika layar dalam kondisi tertutup
     if status_aktif in STATUS_TUTUP and not sedang_jeda and gambar_buram is not None:
         cv2.imshow(NAMA_OVERLAY, gambar_buram)
 
+    # endregion
+
+    # region 6g. Penanganan Tombol Keyboard
     # ------------------------------------------------------------------
     # PENANGANAN TOMBOL PINTAS KEYBOARD
     # ------------------------------------------------------------------
@@ -777,5 +812,8 @@ while True:
                 keterangan="Perlindungan dilanjutkan oleh pengguna (tombol P)",
             )
 
+    # endregion
+
 kamera.release()
 cv2.destroyAllWindows()
+# endregion

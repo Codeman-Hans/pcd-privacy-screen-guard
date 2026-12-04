@@ -3,6 +3,7 @@
 # perubahan pencahayaan dan sudut kemiringan wajah. Disarankan mendaftar dengan
 # pencahayaan yang mirip dengan tempat sistem akan digunakan.
 
+# region 1. Impor Library
 # Mengimpor modul os untuk membuat direktori dan mengelola jalur file
 import os
 # Mengimpor modul time untuk memberi jeda antar pengambilan foto
@@ -17,7 +18,9 @@ import mediapipe as mp
 from mediapipe.tasks import python
 # Mengimpor komponen vision MediaPipe Tasks
 from mediapipe.tasks.python import vision
+# endregion
 
+# region 2. Konfigurasi Pendaftaran
 # ==============================================================================
 # KONSTANTA PENGATURAN
 # ==============================================================================
@@ -46,6 +49,9 @@ JEDA_FOTO_DETIK = 0.5
 # Menentukan ukuran resolusi seragam (lebar, tinggi) untuk potongan wajah
 UKURAN_WAJAH = (200, 200)
 
+# endregion
+
+# region 3. Persiapan Folder, Detektor, dan Kamera
 # ==============================================================================
 # PERSIAPAN FOLDER DAN DETEKTOR
 # ==============================================================================
@@ -74,6 +80,9 @@ if not kamera.isOpened():
     # Keluar dari skrip
     raise SystemExit
 
+# endregion
+
+# region 4. Pengambilan & Pengolahan 120 Foto Wajah
 # ==============================================================================
 # PENGUMPULAN FOTO WAJAH PEMILIK
 # ==============================================================================
@@ -253,7 +262,9 @@ while foto_tersimpan < JUMLAH_FOTO_TARGET:
 # Menutup kamera dan jendela tampilan setelah pengambilan foto selesai
 kamera.release()
 cv2.destroyAllWindows()
+# endregion
 
+# region 5. Pelatihan & Penyimpanan Model LBPH
 # ==============================================================================
 # PELATIHAN MODEL PENGENAL WAJAH LBPH
 # ==============================================================================
@@ -306,3 +317,4 @@ print("=" * 60)
 print("PENDAFTARAN DAN PELATIHAN SELESAI DENGAN SUKSES!")
 print("Sekarang Anda dapat menjalankan: python src/main.py")
 print("=" * 60)
+# endregion
